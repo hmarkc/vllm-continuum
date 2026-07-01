@@ -1267,7 +1267,11 @@ class Scheduler(SchedulerInterface):
         return len(self.running), len(self.waiting)
 
     def add_request(self, request: Request) -> None:
-        self.tool_call_estimator.request_arrives(request)
+        # Tool-call estimation is continuum-only instrumentation (and detokenizes
+        # every output on finish); skip it for other policies so vanilla
+        # scheduling isn't taxed or broken by concurrent same-job arrivals.
+        if self.policy == SchedulingPolicy.CONTINUUM:
+            self.tool_call_estimator.request_arrives(request)
         self.continuum_recorder.request_arrives(request)
 
         #print(f"Adding request {request.job_id} to waiting queue")
@@ -1328,7 +1332,8 @@ class Scheduler(SchedulerInterface):
 
     def _free_request(self, request: Request) -> Optional[dict[str, Any]]:
         assert request.is_finished()
-        self.tool_call_estimator.request_finished(request)
+        if self.policy == SchedulingPolicy.CONTINUUM:
+            self.tool_call_estimator.request_finished(request)
         self.continuum_recorder.request_finished(request)
 
         # NOTE (Hanchen) in unpin, we need to make sure it is not delay free blocks because it could be still waiting for transfer, need to copy something similar to the kv_xfer_params

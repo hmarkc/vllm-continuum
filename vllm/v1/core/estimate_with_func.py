@@ -163,14 +163,19 @@ class ToolCallEstimator:
         # this is called when a job arrives in scheduler.py, if job is new, create an entry,
         if request.job_id not in self.job_to_history:
             self.job_to_history[request.job_id] = []
-            assert request.last_func_call is None
             self.job_to_history[request.job_id].append({"arrival_time": request.arrival_time})
             return
-        request.last_func_call = self.job_to_history[request.job_id][-1]["func_call"]
-        logger.info(f"Request job id: {request.job_id}, last func call: {request.last_func_call}")
-
-        self.update_func_call_exec_time(request.job_id)
-
+        last = self.job_to_history[request.job_id][-1]
+        if "func_call" in last:
+            # Normal sequential case: the previous request for this job finished
+            # (its history entry recorded the parsed func_call) before this one
+            # arrived.
+            request.last_func_call = last["func_call"]
+            logger.info(f"Request job id: {request.job_id}, last func call: {request.last_func_call}")
+            self.update_func_call_exec_time(request.job_id)
+        # else: a prior request for this job is still in flight (a concurrent
+        # arrival before its finish, e.g. job_id collisions when callers don't set
+        # one) -- skip the per-call exec-time update rather than KeyError.
         self.job_to_history[request.job_id].append({"arrival_time": request.arrival_time})
         return
     
